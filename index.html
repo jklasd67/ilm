@@ -19,16 +19,38 @@
       li {
         padding: 6px 0;
       }
+
+      h2 {
+        margin: 20px 0 8px;
+      }
+
+      h3 {
+        margin: 14px 0 4px;
+      }
     </style>
   </head>
   <body>
     <h1>Ilmaennustus</h1>
     <p id="status">Laen andmeid…</p>
-    <ul id="forecast"></ul>
+    <h2 id="local-title">Sinu asukoht</h2>
+    <ul id="local-forecast"></ul>
+
+    <h2>Eesti suurlinnad</h2>
+    <div id="cities-forecast"></div>
 
     <script>
       const statusElement = document.getElementById("status");
-      const forecastElement = document.getElementById("forecast");
+      const localTitleElement = document.getElementById("local-title");
+      const localForecastElement = document.getElementById("local-forecast");
+      const citiesForecastElement = document.getElementById("cities-forecast");
+
+      const estonianCities = [
+        { name: "Tallinn", latitude: 59.437, longitude: 24.7536 },
+        { name: "Tartu", latitude: 58.3776, longitude: 26.729 },
+        { name: "Narva", latitude: 59.379, longitude: 28.179 },
+        { name: "Pärnu", latitude: 58.3859, longitude: 24.4971 },
+        { name: "Kohtla-Järve", latitude: 59.3986, longitude: 27.2731 }
+      ];
 
       const weatherByCode = {
         0: "Selge",
@@ -64,7 +86,7 @@
       function getCoordinates() {
         return new Promise((resolve) => {
           if (!navigator.geolocation) {
-            resolve({ latitude: 59.437, longitude: 24.7536 });
+            resolve({ latitude: 59.437, longitude: 24.7536, isFallback: true });
             return;
           }
 
@@ -72,10 +94,11 @@
             (position) => {
               resolve({
                 latitude: position.coords.latitude,
-                longitude: position.coords.longitude
+                longitude: position.coords.longitude,
+                isFallback: false
               });
             },
-            () => resolve({ latitude: 59.437, longitude: 24.7536 }),
+            () => resolve({ latitude: 59.437, longitude: 24.7536, isFallback: true }),
             { timeout: 8000 }
           );
         });
@@ -90,8 +113,19 @@
         }).format(date);
       }
 
-      function renderForecast(data) {
-        forecastElement.innerHTML = "";
+      async function fetchForecast(latitude, longitude) {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&daily=weather_code&timezone=auto&forecast_days=7`;
+        const response = await fetch(url);
+
+        if (!response.ok) {
+          throw new Error("Ilmaandmeid ei õnnestunud laadida.");
+        }
+
+        return response.json();
+      }
+
+      function renderForecast(targetElement, data) {
+        targetElement.innerHTML = "";
         const days = data.daily.time;
         const codes = data.daily.weather_code;
 
@@ -99,23 +133,58 @@
           const item = document.createElement("li");
           const description = weatherByCode[codes[index]] || "Teadmata";
           item.textContent = `${formatDate(day)} — ${description}`;
-          forecastElement.appendChild(item);
+          targetElement.appendChild(item);
         });
+      }
+
+      function isSameArea(latitudeA, longitudeA, latitudeB, longitudeB) {
+        const latDiff = Math.abs(latitudeA - latitudeB);
+        const lonDiff = Math.abs(longitudeA - longitudeB);
+        return latDiff < 0.2 && lonDiff < 0.2;
+      }
+
+      function renderCityForecast(cityName, forecastData) {
+        const cityWrapper = document.createElement("section");
+        const cityTitle = document.createElement("h3");
+        const cityList = document.createElement("ul");
+
+        cityTitle.textContent = cityName;
+        cityWrapper.appendChild(cityTitle);
+        cityWrapper.appendChild(cityList);
+        citiesForecastElement.appendChild(cityWrapper);
+
+        renderForecast(cityList, forecastData);
       }
 
       async function loadForecast() {
         try {
-          const { latitude, longitude } = await getCoordinates();
-          const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&daily=weather_code&timezone=auto&forecast_days=7`;
-          const response = await fetch(url);
+          const location = await getCoordinates();
+          const localData = await fetchForecast(location.latitude, location.longitude);
 
-          if (!response.ok) {
-            throw new Error("Ilmaandmeid ei õnnestunud laadida.");
+          if (location.isFallback) {
+            localTitleElement.textContent = "Sinu asukoht (vaikimisi Tallinn)";
+            statusElement.textContent = "Asukohta ei saanud, kasutan Tallinna.";
+          } else {
+            statusElement.textContent = "";
           }
 
-          const data = await response.json();
-          renderForecast(data);
-          statusElement.textContent = "";
+          renderForecast(localForecastElement, localData);
+
+          const otherCities = estonianCities.filter(
+            (city) => !isSameArea(city.latitude, city.longitude, location.latitude, location.longitude)
+          );
+
+          const cityForecasts = await Promise.all(
+            otherCities.map(async (city) => {
+              const data = await fetchForecast(city.latitude, city.longitude);
+              return { cityName: city.name, data };
+            })
+          );
+
+          citiesForecastElement.innerHTML = "";
+          cityForecasts.forEach(({ cityName, data }) => {
+            renderCityForecast(cityName, data);
+          });
         } catch (error) {
           statusElement.textContent = "Viga: " + error.message;
         }
