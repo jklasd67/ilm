@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ilmaennustus</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <style>
       body {
         font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -27,12 +29,19 @@
       h3 {
         margin: 14px 0 4px;
       }
+
+      #map {
+        width: 100%;
+        height: 300px;
+        margin-bottom: 8px;
+      }
     </style>
   </head>
   <body>
     <h1>Ilmaennustus</h1>
     <p id="status">Laen andmeid…</p>
     <h2 id="local-title">Sinu asukoht</h2>
+    <div id="map"></div>
     <ul id="local-forecast"></ul>
 
     <h2>Eesti suurlinnad</h2>
@@ -156,10 +165,25 @@
         renderForecast(cityList, forecastData);
       }
 
+      function initMap(latitude, longitude, isFallback) {
+        const map = L.map("map").setView([latitude, longitude], isFallback ? 10 : 13);
+
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "© OpenStreetMap"
+        }).addTo(map);
+
+        L.marker([latitude, longitude])
+          .addTo(map)
+          .bindPopup(isFallback ? "Tallinn (vaikimisi)" : "Sinu asukoht")
+          .openPopup();
+      }
+
       async function loadForecast() {
         try {
           const location = await getCoordinates();
           const localData = await fetchForecast(location.latitude, location.longitude);
+
+          initMap(location.latitude, location.longitude, location.isFallback);
 
           if (location.isFallback) {
             localTitleElement.textContent = "Sinu asukoht (vaikimisi Tallinn)";
